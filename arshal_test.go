@@ -774,6 +774,23 @@ func TestMarshalAppendTextNewSameCapacity(t *testing.T) {
 	}
 }
 
+// TestMarshalInterfaceNoCopy checks that values held in interfaces are
+// marshaled without a per-element copy to addressable storage.
+func TestMarshalInterfaceNoCopy(t *testing.T) {
+	type namedAny any
+	for _, in := range [][2]any{
+		{[]any{"a"}, []any{"a", "b", "c", "d", "e", "f", "g", "h"}},
+		{[]any{1}, []any{1, 2, 3, 4, 5, 6, 7, 8}},
+		{[]namedAny{1}, []namedAny{1, 2, 3, 4, 5, 6, 7, 8}},
+	} {
+		n1 := testing.AllocsPerRun(100, func() { MarshalWrite(io.Discard, in[0]) })
+		n8 := testing.AllocsPerRun(100, func() { MarshalWrite(io.Discard, in[1]) })
+		if n8 > n1 {
+			t.Errorf("MarshalWrite(%T): %v allocs for 8 elements, want at most %v (1 element)", in[0], n8, n1)
+		}
+	}
+}
+
 func TestMarshal(t *testing.T) {
 	tests := []struct {
 		name    jsontest.CaseName
@@ -9380,6 +9397,40 @@ func TestUnmarshal(t *testing.T) {
 		inBuf: `"2000-01-01T00:00:00Z"`,
 		inVal: new(time.Time{}),
 		want:  new(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)),
+	}, {
+		name:    jsontest.Name("Errors/New/Object/NoDuplicateNames"),
+		inBuf:   `{"a":1e999,"b":1e998}`,
+		inVal:   new(any),
+		wantErr: EU(strconv.ErrRange).withVal(`1e999`).withPos(`{"a":`, "/a").withType('0', T[float64]()),
+	}, {
+		name:    jsontest.Name("Errors/Legacy/Object/NoDuplicateNames"),
+		opts:    []Options{jsonflags.ReportErrorsWithLegacySemantics | 1},
+		inBuf:   `{"a":1e999,"b":1e998}`,
+		inVal:   new(any),
+		wantErr: internal.TransformUnmarshalError(new(any), EU(strconv.ErrRange).withVal(`1e999`).withPos(`{"a":1e999`, "/a").withType('0', T[float64]())),
+	}, {
+		name:    jsontest.Name("Errors/New/Object/AllowDuplicateNames"),
+		opts:    []Options{jsonflags.AllowDuplicateNames | 1},
+		inBuf:   `{"a":1e999,"b":1e998}`,
+		inVal:   new(any),
+		wantErr: EU(strconv.ErrRange).withVal(`1e999`).withPos(`{"a":`, "/a").withType('0', T[float64]()),
+	}, {
+		name:    jsontest.Name("Errors/Legacy/Object/AllowDuplicateNames"),
+		opts:    []Options{jsonflags.ReportErrorsWithLegacySemantics | 1, jsonflags.AllowDuplicateNames | 1},
+		inBuf:   `{"a":1e999,"b":1e998}`,
+		inVal:   new(any),
+		wantErr: internal.TransformUnmarshalError(new(any), EU(strconv.ErrRange).withVal(`1e999`).withPos(`{"a":1e999`, "/a").withType('0', T[float64]())),
+	}, {
+		name:    jsontest.Name("Errors/New/Array/Overflow"),
+		inBuf:   `["a",1,"b"]`,
+		inVal:   new([2]string),
+		wantErr: EU(nil).withPos(`["a",`, "/1").withType('0', T[string]()),
+	}, {
+		name:    jsontest.Name("Errors/Legacy/Array/Overflow"),
+		opts:    []Options{jsonflags.ReportErrorsWithLegacySemantics | 1},
+		inBuf:   `["a",1,"b"]`,
+		inVal:   new([2]string),
+		wantErr: internal.TransformUnmarshalError(new([2]string), EU(errArrayOverflow).withPos(`["a",1,"b"]`, "").withType('[', T[[2]string]())),
 	}}
 
 	for _, tt := range tests {

@@ -48,13 +48,12 @@ func marshalValueAny(enc *jsontext.Encoder, val any, mo *jsonopts.Struct) error 
 		return marshalArrayAny(enc, val, mo)
 	}
 
-	va := newAddressableValue(reflect.TypeOf(val))
-	va.Set(reflect.ValueOf(val))
-	marshal := lookupMarshaler(va.Type()).fnc
+	vm := maybeAddressableValue{reflect.ValueOf(val), true} // values retrieved from an interface are not addressable
+	marshal := lookupMarshaler(vm.Type()).fnc
 	if mo.Marshalers != nil {
-		marshal, _ = mo.Marshalers.(*Marshalers).lookup(marshal, va.Type())
+		marshal, _ = mo.Marshalers.(*Marshalers).lookup(marshal, vm.Type())
 	}
-	return marshal(enc, maybeAddressableValue(va), mo)
+	return marshal(enc, vm, mo)
 }
 
 // unmarshalValueAny unmarshals a JSON value as a Go any.
@@ -209,7 +208,7 @@ func unmarshalObjectAny(dec *jsontext.Decoder, uo *jsonopts.Struct) (map[string]
 			if isFatalError(err, uo.Flags) {
 				return obj, err
 			}
-			errUnmarshal = cmp.Or(err, errUnmarshal)
+			errUnmarshal = cmp.Or(errUnmarshal, err)
 		}
 	}
 	if _, err := dec.ReadToken(); err != nil {
