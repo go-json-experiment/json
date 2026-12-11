@@ -22,9 +22,11 @@ import (
 	"time"
 
 	jsonv1 "encoding/json"
+
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/internal/jsontest"
 	"github.com/go-json-experiment/json/jsontext"
+	_ "github.com/go-json-experiment/json/v1"
 )
 
 // benchVersion is the version to benchmark (either "v1" or "v2").
@@ -514,6 +516,26 @@ func runMarshal(tb testing.TB) {
 		}
 
 		runTestOrBench(tb, tt.name, len64(tt.raw), run)
+	}
+}
+
+// BenchmarkMarshalAny marshals values held in interfaces, including dynamic
+// types that marshalValueAny does not handle directly and so take the
+// general interface path.
+func BenchmarkMarshalAny(b *testing.B) {
+	for _, tt := range []struct {
+		name string
+		val  any
+	}{
+		{"Ints", []any{1, 2, 3, 4, 5, 6, 7, 8}},
+		{"Mixed", []any{1, "two", 3.0, true, nil, int64(6), uint(7), []int{8}}},
+		{"Map", map[string]any{"a": 1, "b": "two", "c": 3.0, "d": true, "e": nil, "f": int64(6), "g": uint(7), "h": []int{8}}},
+	} {
+		runTestOrBench(b, tt.name, 0, func(tb testing.TB) {
+			if _, err := jsonFuncs.marshal(tt.val); err != nil {
+				tb.Fatalf("Marshal error: %v", err)
+			}
+		})
 	}
 }
 

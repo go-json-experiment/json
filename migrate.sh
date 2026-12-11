@@ -32,11 +32,20 @@ for X in $(git ls-files --cached --others --exclude-standard | grep ".*[.]go$");
     sed -i 's|"encoding/json/jsontext"|"github.com/go-json-experiment/json/jsontext"|' $X
     sed -i 's|"encoding/json"|"github.com/go-json-experiment/json/v1"|' $X
     sed -i 's|"internal/zstd"|"github.com/go-json-experiment/json/internal/zstd"|' $X
+    # Tests import stdlib internal packages that are not available outside GOROOT.
+    # Drop the imports and the skips that use them.
+    sed -i -E '/^[[:space:]]*if (race|asan|msan)\.Enabled/,/^[[:space:]]*}$/d' $X
+    sed -i -z -E 's/\n\ttestenv\.SkipIfOptimizationOff\(t\)\n\n/\n/g; s/\n\ttestenv\.SkipIfOptimizationOff\(t\)\n/\n/g' $X
+    sed -i -E '/^[[:space:]]*"internal\/(asan|msan|race|testenv)"$/d' $X
     goimports -w $X
 done
 sed -i 's/v2[.]struct/json.struct/' $JSONROOT/errors_test.go
 sed -i 's|jsonv1 "github.com/go-json-experiment/json/v1"|jsonv1 "encoding/json"|' $JSONROOT/bench_test.go
-sed -i '/testenv/d' $JSONROOT/jsontext/token_test.go
+# Benchmarks compare against the standard library's encoding/json, so the
+# import above does not initialize this module's v1 package. encoding/json/v2
+# tests rely on that package's init to inject legacy error translators.
+sed -i '/jsonv1 "encoding\/json"/a \\t_ "github.com/go-json-experiment/json/v1"' $JSONROOT/bench_test.go
+goimports -w $JSONROOT/bench_test.go
 
 # Remove documentation that only makes sense within the stdlib.
 sed -i  '/This package .* is experimental/,+4d' $JSONROOT/doc.go
@@ -54,7 +63,7 @@ cp $GOROOT/src/encoding/json/internal/jsonopts/options_format.go $JSONROOT/optio
 sed -i '/go:build goexperiment.jsonv2/d' $JSONROOT/options_format.go
 sed -i 's/package jsonopts/package json/' $JSONROOT/options_format.go
 goimports -w $JSONROOT/options_format.go
-sed -i -E '/^func (Marshal|MarshalWrite|MarshalEncode|Unmarshal|UnmarshalRead|UnmarshalDecode)\(/a opts = mayAppendSupportFormatTag(opts)' $JSONROOT/alias.go
-sed -i -E '/^func (Marshal|MarshalWrite|MarshalEncode|Unmarshal|UnmarshalRead|UnmarshalDecode)\(/a opts = mayAppendSupportFormatTag(opts)' $JSONROOT/arshal.go
+sed -i -E '/^func (Marshal|MarshalWrite|MarshalEncode|Unmarshal|UnmarshalRead|UnmarshalDecode)\(/a \	opts = mayAppendSupportFormatTag(opts)' $JSONROOT/alias.go
+sed -i -E '/^func (Marshal|MarshalWrite|MarshalEncode|Unmarshal|UnmarshalRead|UnmarshalDecode)\(/a \	opts = mayAppendSupportFormatTag(opts)' $JSONROOT/arshal.go
 goimports -w $JSONROOT/alias.go
 goimports -w $JSONROOT/arshal.go
